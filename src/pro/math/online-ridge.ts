@@ -36,17 +36,27 @@ export class OnlineRidge {
             const ui = u[i] * scale;
             for (let j = 0; j < p; j++) Ainv[i * p + j] -= ui * u[j];
         }
-        // Beta <- Beta + Ainv * (phi * y^T)
-        // compute t = Ainv * phi  (reuse u after Ainv update)
+        // Recursive least squares:
+        //   Beta <- Beta + k * (y - phi^T Beta)^T,  k = Ainv_new * phi
+        // The residual term is essential: without it Beta is not the ridge
+        // solution and depends on sample order.
+        // Residual r = y - phi^T Beta (using Beta before this update)
+        const r = new Float64Array(m);
+        for (let c = 0; c < m; c++) {
+            let s = 0;
+            for (let i = 0; i < p; i++) s += phi[i] * Beta[i * m + c];
+            r[c] = y[c] - s;
+        }
+        // k = Ainv_new * phi  (equivalently u_old / denom); reuse u
         for (let i = 0; i < p; i++) {
             let s = 0, row = i * p;
             for (let j = 0; j < p; j++) s += Ainv[row + j] * phi[j];
-            u[i] = s; // reuse u as t
+            u[i] = s;
         }
-        // Beta += outer(u, y)
+        // Beta += outer(k, r)
         for (let i = 0; i < p; i++) {
-            const ui = u[i];
-            for (let c = 0; c < m; c++) Beta[i * m + c] += ui * y[c];
+            const ki = u[i];
+            for (let c = 0; c < m; c++) Beta[i * m + c] += ki * r[c];
         }
     }
 

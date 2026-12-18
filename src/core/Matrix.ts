@@ -379,44 +379,50 @@ export class Matrix {
             return Math.sqrt(s);
         };
 
-        for (let it = 0; it < maxIter; it++) {
-            if (offdiagNorm() <= tol) break;
+        // Cyclic Jacobi: `maxIter` is the number of full sweeps (each sweep
+        // rotates every off-diagonal pair once), not the number of rotations.
+        // Convergence is checked relative to the matrix's Frobenius norm.
+        let fro = 0;
+        for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) fro += B[i][j] * B[i][j];
+        const thresh = tol * Math.max(Math.sqrt(fro), 1e-300);
 
-            let p = 0, q = 1, max = 0;
-            for (let i = 0; i < n; i++) {
-                for (let j = i + 1; j < n; j++) {
-                    const v = abs(B[i][j]);
-                    if (v > max) { max = v; p = i; q = j; }
+        for (let sweep = 0; sweep < maxIter; sweep++) {
+            if (offdiagNorm() <= thresh) break;
+
+            for (let p = 0; p < n - 1; p++) {
+                for (let q = p + 1; q < n; q++) {
+                    const apq = B[p][q];
+                    if (abs(apq) <= 1e-300) continue;
+                    const app = B[p][p], aqq = B[q][q];
+
+                    const tau = (aqq - app) / (2 * apq);
+                    // When tau == 0 (equal diagonal entries) the rotation must be
+                    // 45 degrees (t = 1); Math.sign(0) = 0 would make it a no-op.
+                    const t = (tau >= 0 ? 1 : -1) / (abs(tau) + Math.sqrt(1 + tau * tau));
+                    const c = 1 / Math.sqrt(1 + t * t);
+                    const s = t * c;
+
+                    const Bpp = c * c * app - 2 * s * c * apq + s * s * aqq;
+                    const Bqq = s * s * app + 2 * s * c * apq + c * c * aqq;
+                    B[p][p] = Bpp;
+                    B[q][q] = Bqq;
+                    B[p][q] = B[q][p] = 0;
+
+                    for (let k = 0; k < n; k++) {
+                        if (k === p || k === q) continue;
+                        const aip = B[k][p], aiq = B[k][q];
+                        const new_kp = c * aip - s * aiq;
+                        const new_kq = s * aip + c * aiq;
+                        B[k][p] = B[p][k] = new_kp;
+                        B[k][q] = B[q][k] = new_kq;
+                    }
+
+                    for (let k = 0; k < n; k++) {
+                        const vip = V[k][p], viq = V[k][q];
+                        V[k][p] = c * vip - s * viq;
+                        V[k][q] = s * vip + c * viq;
+                    }
                 }
-            }
-            if (max <= tol) break;
-
-            const app = B[p][p], aqq = B[q][q], apq = B[p][q];
-
-            const tau = (aqq - app) / (2 * apq);
-            const t = Math.sign(tau) / (abs(tau) + Math.sqrt(1 + tau * tau));
-            const c = 1 / Math.sqrt(1 + t * t);
-            const s = t * c;
-
-            const Bpp = c * c * app - 2 * s * c * apq + s * s * aqq;
-            const Bqq = s * s * app + 2 * s * c * apq + c * c * aqq;
-            B[p][p] = Bpp;
-            B[q][q] = Bqq;
-            B[p][q] = B[q][p] = 0;
-
-            for (let k = 0; k < n; k++) {
-                if (k === p || k === q) continue;
-                const aip = B[k][p], aiq = B[k][q];
-                const new_kp = c * aip - s * aiq;
-                const new_kq = s * aip + c * aiq;
-                B[k][p] = B[p][k] = new_kp;
-                B[k][q] = B[q][k] = new_kq;
-            }
-
-            for (let k = 0; k < n; k++) {
-                const vip = V[k][p], viq = V[k][q];
-                V[k][p] = c * vip - s * viq;
-                V[k][q] = s * vip + c * viq;
             }
         }
 

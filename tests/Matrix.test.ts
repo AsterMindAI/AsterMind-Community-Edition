@@ -89,3 +89,44 @@ describe('Matrix', () => {
         expect(Matrix.multiply(I, A)).toEqual(A);
     });
 });
+
+describe('Matrix.eigSym / invSqrtSym', () => {
+    // RBF kernel on n points: unit diagonal (equal diagonal entries), like a
+    // Nyström landmark matrix.
+    function rbf(n: number, gamma = 0.05): number[][] {
+        const pts = Array.from({ length: n }, (_, i) => [Math.cos(i * 1.3) * i * 0.2, Math.sin(i * 0.7) * i * 0.2]);
+        return pts.map(a => pts.map(b => Math.exp(-gamma * ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2))));
+    }
+
+    for (const n of [5, 60]) {
+        it(`reconstructs A = V diag(λ) Vᵀ for a ${n}x${n} RBF kernel`, () => {
+            const A = rbf(n);
+            const { values, vectors: V } = Matrix.eigSym(A);
+            // Not all eigenvalues collapse to the diagonal
+            expect(Math.max(...values) - Math.min(...values)).toBeGreaterThan(0.5);
+            const D = Matrix.zeros(n, n);
+            for (let i = 0; i < n; i++) D[i][i] = values[i];
+            const R = Matrix.multiply(Matrix.multiply(V, D), Matrix.transpose(V));
+            let err = 0;
+            for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) err = Math.max(err, Math.abs(R[i][j] - A[i][j]));
+            expect(err).toBeLessThan(1e-9);
+        });
+    }
+
+    it('handles a 2x2 matrix with equal diagonal entries', () => {
+        const { values } = Matrix.eigSym([[1, 0.5], [0.5, 1]]);
+        expect(values[0]).toBeCloseTo(0.5, 12);
+        expect(values[1]).toBeCloseTo(1.5, 12);
+    });
+
+    it('invSqrtSym(A) satisfies S·A·S = I for a 30x30 RBF kernel + jitter', () => {
+        const n = 30;
+        const A = rbf(n, 0.5);
+        for (let i = 0; i < n; i++) A[i][i] += 1e-2;
+        const S = Matrix.invSqrtSym(A);
+        const I = Matrix.multiply(Matrix.multiply(S, A), S);
+        let err = 0;
+        for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) err = Math.max(err, Math.abs(I[i][j] - (i === j ? 1 : 0)));
+        expect(err).toBeLessThan(1e-6);
+    });
+});
